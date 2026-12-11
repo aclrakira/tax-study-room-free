@@ -52,7 +52,6 @@ interface Props {
   onBlockUser: (targetUserId: string) => void;
 }
 
-// 税理士試験 全11科目（重複していた「簿財同時学習」を整理）
 const TARGET_HOURS_BY_SUBJECT: Record<string, number> = {
   簿記論: 700,
   財務諸表論: 750,
@@ -67,7 +66,6 @@ const TARGET_HOURS_BY_SUBJECT: Record<string, number> = {
   酒税法: 325,
 };
 
-// 整理済みカテゴリタグ（有用なタグを追加し重複を整理）
 const CATEGORY_TAGS = [
   '理論',
   '計算',
@@ -80,7 +78,6 @@ const CATEGORY_TAGS = [
 const IMAGE_ALLOWED_CATEGORIES = ['模試・答練', '勉強法'];
 const RETENTION_DAYS = 180;
 
-// 画像をブラウザ側で自動リサイズ＆圧縮（約100KB前後に軽量化）
 async function compressImageFile(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -140,18 +137,15 @@ export default function DashboardAndSns({
   const [manualHours, setManualHours] = useState('1');
   const [manualMins, setManualMins] = useState('0');
 
-  // 解説ポップアップ状態（ホバー表示）
   const [showStatsHelp, setShowStatsHelp] = useState(false);
   const [showLbHelp, setShowLbHelp] = useState(false);
   const [showBoardHelp, setShowBoardHelp] = useState(false);
 
-  // リーダーボード状態
   const [lbPeriod, setLbPeriod] = useState<'WEEKLY' | 'YEARLY'>('YEARLY');
   const [lbSubject, setLbSubject] = useState<string>(activeSubject);
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [loadingLb, setLoadingLb] = useState(true);
 
-  // 掲示板・ブログ投稿フォーム状態
   const [postType, setPostType] = useState<'X_SHORT' | 'BLOG'>('X_SHORT');
   const [blogTitle, setBlogTitle] = useState('');
   const [postText, setPostText] = useState('');
@@ -161,13 +155,11 @@ export default function DashboardAndSns({
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string>('');
   const [submittingPost, setSubmittingPost] = useState(false);
 
-  // 検索・絞り込み状態
   const [filterType, setFilterType] = useState<'ALL' | 'X_SHORT' | 'BLOG'>('ALL');
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
   const [filterSubject, setFilterSubject] = useState<string>('ALL');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
 
-  // タイムライン・返信状態
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [loadingPosts, setLoadingPosts] = useState(true);
   const [openReplyPostId, setOpenReplyPostId] = useState<string | null>(null);
@@ -263,13 +255,14 @@ export default function DashboardAndSns({
     }
   };
 
-  // 投稿一覧取得 ＋ 180日経過した古い投稿・画像の自動削除
+  // 投稿一覧取得 ＋ 180日経過した古い投稿・画像の自動削除（目安箱FEEDBACKは除外）
   const fetchPostsAndCleanup = async () => {
     setLoadingPosts(true);
     try {
       const { data } = await supabase
         .from('sns_posts')
         .select('*')
+        .neq('post_type', 'FEEDBACK')
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -279,6 +272,7 @@ export default function DashboardAndSns({
       const activeRows: any[] = [];
 
       (data || []).forEach((row: any) => {
+        if (row.post_type === 'FEEDBACK') return;
         const createdMs = row.created_at ? new Date(row.created_at).getTime() : nowMs;
         if (nowMs - createdMs > retentionMs) {
           expiredRows.push(row);
@@ -342,7 +336,6 @@ export default function DashboardAndSns({
     fetchPostsAndCleanup();
   }, []);
 
-  // 複数科目の場合は選択中科目の合算目安で進捗を比較
   const totalTargetHours =
     userSubjects.reduce((sum, subj) => sum + (TARGET_HOURS_BY_SUBJECT[subj] || 700), 0) || 700;
   const currentHours = Math.round((currentTotalMinutes / 60) * 10) / 10;
@@ -606,7 +599,7 @@ export default function DashboardAndSns({
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
-      {/* 機能ブロック1：学習時間管理＆合格者平均比較（エメラルドグリーン帯） */}
+      {/* 機能ブロック1：学習時間管理＆合格者平均比較 */}
       <section className="bg-white border-2 border-emerald-200 border-t-4 border-t-emerald-600 rounded-2xl overflow-visible shadow-md">
         <div className="bg-emerald-50/90 border-b border-emerald-200 px-6 py-4 rounded-t-xl flex items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -739,7 +732,7 @@ export default function DashboardAndSns({
         </div>
       </section>
 
-      {/* 機能ブロック2：科目別リーダーボード（アンバー・ゴールド帯） */}
+      {/* 機能ブロック2：科目別リーダーボード */}
       <section className="bg-white border-2 border-amber-300 border-t-4 border-t-amber-500 rounded-2xl overflow-visible shadow-md">
         <div className="bg-amber-50/90 border-b border-amber-200 px-6 py-4 rounded-t-xl flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -882,7 +875,7 @@ export default function DashboardAndSns({
         </div>
       </section>
 
-      {/* 機能ブロック3：受験生専用掲示板 ＆ 学習ブログ（インディゴ帯・タグ整理済み） */}
+      {/* 機能ブロック3：受験生専用掲示板 ＆ 学習ブログ */}
       <section className="bg-white border-2 border-indigo-200 border-t-4 border-t-indigo-600 rounded-2xl overflow-visible shadow-md">
         <div className="bg-indigo-50/90 border-b border-indigo-200 px-6 py-4 rounded-t-xl flex items-center justify-between gap-3">
           <div>
@@ -921,12 +914,10 @@ export default function DashboardAndSns({
         </div>
 
         <div className="p-6 sm:p-7 space-y-6">
-          {/* 投稿作成フォーム */}
           <form
             onSubmit={handleCreatePost}
             className="bg-slate-50 border-2 border-slate-200 rounded-2xl p-5 space-y-4"
           >
-            {/* 投稿モード切替タブ */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="inline-flex rounded-xl bg-white border border-slate-300 p-1 text-xs font-extrabold">
                 <button
@@ -958,7 +949,6 @@ export default function DashboardAndSns({
               </span>
             </div>
 
-            {/* 科目タグ ＆ カテゴリタグ選択 */}
             <div className="grid sm:grid-cols-12 gap-3">
               <div className="sm:col-span-4">
                 <label className="block text-xs font-extrabold text-slate-700 mb-1">
@@ -1000,7 +990,6 @@ export default function DashboardAndSns({
               </div>
             </div>
 
-            {/* ブログモード時のみタイトル欄を表示 */}
             {postType === 'BLOG' && (
               <div>
                 <label className="block text-xs font-extrabold text-slate-700 mb-1">
@@ -1017,7 +1006,6 @@ export default function DashboardAndSns({
               </div>
             )}
 
-            {/* 本文入力欄 */}
             <div>
               <textarea
                 rows={postType === 'BLOG' ? 5 : 3}
@@ -1033,7 +1021,6 @@ export default function DashboardAndSns({
               />
             </div>
 
-            {/* ブログで「模試・答練」または「勉強法」を選んだときのみ画像添付欄を表示 */}
             {canAttachImage && (
               <div className="bg-indigo-50/80 border-2 border-dashed border-indigo-300 rounded-xl p-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1085,7 +1072,6 @@ export default function DashboardAndSns({
             </div>
           </form>
 
-          {/* 絞り込み ＆ キーワード検索バー */}
           <div className="bg-slate-100 border border-slate-300 rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-1.5 text-xs font-extrabold">
@@ -1147,7 +1133,6 @@ export default function DashboardAndSns({
             />
           </div>
 
-          {/* 投稿タイムライン一覧 */}
           {loadingPosts ? (
             <div className="text-center py-6 text-xs font-bold text-slate-500">
               投稿を読み込み中...
@@ -1174,7 +1159,6 @@ export default function DashboardAndSns({
                         : 'border-slate-200 bg-slate-50/70'
                     }`}
                   >
-                    {/* 投稿ヘッダー（投稿者・タグ・日時） */}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         {post.postType === 'BLOG' && (
@@ -1198,19 +1182,16 @@ export default function DashboardAndSns({
                       <span className="text-xs font-medium text-slate-500">{post.createdAt}</span>
                     </div>
 
-                    {/* ブログタイトル */}
                     {post.postType === 'BLOG' && post.title && (
                       <h3 className="text-base sm:text-lg font-extrabold text-slate-900 border-b border-indigo-200 pb-2">
                         {post.title}
                       </h3>
                     )}
 
-                    {/* 本文 */}
                     <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap bg-white border border-slate-200 rounded-xl p-3.5">
                       {post.content}
                     </p>
 
-                    {/* 添付画像 */}
                     {post.imageUrl && (
                       <div className="pt-1">
                         <a
@@ -1228,7 +1209,6 @@ export default function DashboardAndSns({
                       </div>
                     )}
 
-                    {/* アクションバー（いいね・返信・削除・通報・ブロック） */}
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-2">
                         <button
@@ -1285,7 +1265,6 @@ export default function DashboardAndSns({
                       </div>
                     </div>
 
-                    {/* 返信一覧 ＆ 返信入力フォーム */}
                     {(isReplyOpen || post.replies.length > 0) && (
                       <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-2.5 mt-2">
                         {post.replies.map((rep) => (
