@@ -80,7 +80,10 @@ export default function AuthGate({
         onAuthenticated({ userId: data.user.id, email: data.user.email || email.trim() });
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'ログインに失敗しました。メールアドレスとパスワードを確認してください。');
+      const currentUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '未設定';
+      setErrorMsg(
+        `${err.message || 'ログインに失敗しました。メールアドレスとパスワードを確認してください。'}（接続先URL: ${currentUrl}）`
+      );
     } finally {
       setLoading(false);
     }
@@ -112,7 +115,10 @@ export default function AuthGate({
         setMode('CONFIRM');
       }
     } catch (err: any) {
-      setErrorMsg(err.message || '新規登録に失敗しました（パスワードは8文字以上で入力してください）。');
+      const currentUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '未設定';
+      setErrorMsg(
+        `${err.message || '新規登録に失敗しました（パスワードは8文字以上で入力してください）。'}（接続先URL: ${currentUrl}）`
+      );
     } finally {
       setLoading(false);
     }
@@ -134,7 +140,10 @@ export default function AuthGate({
         onAuthenticated({ userId: data.user.id, email: email.trim() });
       }
     } catch (err: any) {
-      setErrorMsg(err.message || '認証コードの確認に失敗しました。メール内のリンクをクリックした後は「ログイン」タブからログインできます。');
+      const currentUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '未設定';
+      setErrorMsg(
+        `${err.message || '認証コードの確認に失敗しました。メール内のリンクをクリックした後は「ログイン」タブからログインできます。'}（接続先URL: ${currentUrl}）`
+      );
     } finally {
       setLoading(false);
     }
@@ -188,7 +197,7 @@ export default function AuthGate({
       )}
 
       {errorMsg && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-xl">
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-xl break-all">
           {errorMsg}
         </div>
       )}
