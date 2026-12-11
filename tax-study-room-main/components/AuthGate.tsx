@@ -23,15 +23,20 @@ interface Props {
   onAuthenticated: (user: { userId: string; email: string }) => void;
 }
 
+// ログインIDをSupabase認証用の内部アドレス形式へ変換
+function toInternalEmail(rawId: string): string {
+  const cleaned = rawId.trim().toLowerCase();
+  return `${cleaned}@taxlab-free.app`;
+}
+
 export default function AuthGate({
   initialMode = 'LOGIN',
   onBackToLp,
   onAuthenticated,
 }: Props) {
-  const [mode, setMode] = useState<'LOGIN' | 'SIGNUP' | 'CONFIRM'>(initialMode);
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState<'LOGIN' | 'SIGNUP'>(initialMode);
+  const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmCode, setConfirmCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>(['簿記論']);
   const [targetPassYear, setTargetPassYear] = useState(2027);
@@ -49,41 +54,48 @@ export default function AuthGate({
     );
   };
 
-  const createInitialProfile = async (userId: string, userEmail: string) => {
+  const validateLoginId = (id: string) => {
+    return /^[a-zA-Z0-9_-]{3,30}$/.test(id.trim());
+  };
+
+  const createInitialProfile = async (userId: string, internalEmail: string, rawId: string) => {
     const subjectsToSave =
       selectedSubjects.length > 0 ? selectedSubjects.join(', ') : '簿記論';
     await supabase.from('user_profiles').upsert({
       id: userId,
       user_id: userId,
-      email: userEmail,
-      display_name: displayName.trim() || userEmail.split('@')[0],
+      email: internalEmail,
+      display_name: displayName.trim() || rawId.trim(),
       study_subject: subjectsToSave,
       target_pass_year: targetPassYear,
       fiscal_year_minutes: 0,
       streak_days: 1,
       title_badge: '駆け出し受験生',
-      plan_status: 'NONE',
+      plan_status: 'ACTIVE',
     });
   };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validateLoginId(loginId)) {
+      setErrorMsg('ログインIDは半角英数字（ハイフン・アンダースコア可）3〜30文字で入力してください。');
+      return;
+    }
     setLoading(true);
     setErrorMsg('');
+    const internalEmail = toInternalEmail(loginId);
+
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
+        email: internalEmail,
         password,
       });
       if (error) throw error;
       if (data.user) {
-        onAuthenticated({ userId: data.user.id, email: data.user.email || email.trim() });
+        onAuthenticated({ userId: data.user.id, email: internalEmail });
       }
     } catch (err: any) {
-      const currentUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '未設定';
-      setErrorMsg(
-        `${err.message || 'ログインに失敗しました。メールアドレスとパスワードを確認してください。'}（接続先URL: ${currentUrl}）`
-      );
+      setErrorMsg('ログインに失敗しました。ログインIDとパスワードを確認してください。');
     } finally {
       setLoading(false);
     }
@@ -91,59 +103,55 @@ export default function AuthGate({
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validateLoginId(loginId)) {
+      setErrorMsg('ログインIDは半角英数字（ハイフン・アンダースコア可）3〜30文字で入力してください。');
+      return;
+    }
     if (!displayName.trim()) {
-      setErrorMsg('表示名（ニックネーム）を入力してください。');
+      setErrorMsg('ニックネーム（表示名）を入力してください。');
       return;
     }
     if (selectedSubjects.length === 0) {
       setErrorMsg('本年度の目標科目を1つ以上選択してください（複数選択可）。');
       return;
     }
+
     setLoading(true);
     setErrorMsg('');
+    const internalEmail = toInternalEmail(loginId);
+
     try {
       const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
+        email: internalEmail,
         password,
       });
       if (error) throw error;
 
-      if (data.session && data.user) {
-        await createInitialProfile(data.user.id, email.trim());
-        onAuthenticated({ userId: data.user.id, email: email.trim() });
-      } else {
-        setMode('CONFIRM');
-      }
-    } catch (err: any) {
-      const currentUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '未設定';
-      setErrorMsg(
-        `${err.message || '新規登録に失敗しました（パスワードは8文字以上で入力してください）。'}（接続先URL: ${currentUrl}）`
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleConfirm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const { data, error } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: confirmCode.trim(),
-        type: 'signup',
-      });
-      if (error) throw error;
       if (data.user) {
-        await createInitialProfile(data.user.id, email.trim());
-        onAuthenticated({ userId: data.user.id, email: email.trim() });
+        await createInitialProfile(data.user.id, internalEmail, loginId);
+        if (data.session) {
+          onAuthenticated({ userId: data.user.id, email: internalEmail });
+        } else {
+          // 万一セッションが即返らない場合はそのままログイン試行
+          const { data: loginData } = await supabase.auth.signInWithPassword({
+            email: internalEmail,
+            password,
+          });
+          if (loginData.user) {
+            onAuthenticated({ userId: loginData.user.id, email: internalEmail });
+          } else {
+            setErrorMsg(
+              '登録は完了しましたが自動ログインできませんでした。Supabaseの「Confirm email」をOFFにしてからログインしてください。'
+            );
+          }
+        }
       }
     } catch (err: any) {
-      const currentUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '未設定';
-      setErrorMsg(
-        `${err.message || '認証コードの確認に失敗しました。メール内のリンクをクリックした後は「ログイン」タブからログインできます。'}（接続先URL: ${currentUrl}）`
-      );
+      if (err?.message?.includes('already registered')) {
+        setErrorMsg('このログインIDはすでに使用されています。別のIDをお試しください。');
+      } else {
+        setErrorMsg(err.message || '新規登録に失敗しました（パスワードは8文字以上で入力してください）。');
+      }
     } finally {
       setLoading(false);
     }
@@ -158,46 +166,54 @@ export default function AuthGate({
             onClick={onBackToLp}
             className="text-xs font-bold text-slate-500 hover:text-blue-600 flex items-center gap-1 transition"
           >
-            ← トップページ（サービス紹介）へ戻る
+            ← トップページへ戻る
           </button>
         </div>
       )}
 
       <div className="text-center space-y-2">
-        <span className="inline-block text-xs font-bold px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full">
-          税理士試験 受験生専用プラットフォーム
+        <span className="inline-block text-xs font-bold px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full">
+          完全無料・メール登録不要
         </span>
-        <h1 className="text-2xl font-extrabold text-slate-900">📚 税理士受験ラボ</h1>
+        <h1 className="text-2xl font-extrabold text-slate-900">📚 税理士受験ラボ（無料版）</h1>
         <p className="text-xs text-slate-500">
-          同科目3人マッチング自習室・合格者平均ペース比較・受験生専用ブログ
+          ログインIDとパスワードだけですぐに利用開始できます
         </p>
       </div>
 
-      {mode !== 'CONFIRM' && (
-        <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold border border-slate-200">
-          <button
-            type="button"
-            onClick={() => { setMode('LOGIN'); setErrorMsg(''); }}
-            className={`py-2 rounded-lg transition ${
-              mode === 'LOGIN' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            ログイン
-          </button>
-          <button
-            type="button"
-            onClick={() => { setMode('SIGNUP'); setErrorMsg(''); }}
-            className={`py-2 rounded-lg transition ${
-              mode === 'SIGNUP' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            新規会員登録（無料）
-          </button>
-        </div>
-      )}
+      <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold border border-slate-200">
+        <button
+          type="button"
+          onClick={() => {
+            setMode('LOGIN');
+            setErrorMsg('');
+          }}
+          className={`py-2 rounded-lg transition ${
+            mode === 'LOGIN'
+              ? 'bg-white text-blue-600 shadow-xs'
+              : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          ログイン
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMode('SIGNUP');
+            setErrorMsg('');
+          }}
+          className={`py-2 rounded-lg transition ${
+            mode === 'SIGNUP'
+              ? 'bg-white text-blue-600 shadow-xs'
+              : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          新規登録（ID作成）
+        </button>
+      </div>
 
       {errorMsg && (
-        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-xl break-all">
+        <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium rounded-xl">
           {errorMsg}
         </div>
       )}
@@ -205,14 +221,16 @@ export default function AuthGate({
       {mode === 'LOGIN' && (
         <form onSubmit={handleLogin} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">メールアドレス</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              ログインID（半角英数字）
+            </label>
             <input
-              type="email"
+              type="text"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
-              placeholder="example@email.com"
+              placeholder="例：tanaka2027"
             />
           </div>
           <div>
@@ -238,6 +256,23 @@ export default function AuthGate({
 
       {mode === 'SIGNUP' && (
         <form onSubmit={handleSignUp} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              ログインID（半角英数字 3〜30文字）
+            </label>
+            <input
+              type="text"
+              required
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
+              className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
+              placeholder="例：tanaka2027"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              ※メールアドレスは不要です。次回ログイン時にこのIDを使います。
+            </p>
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">
               ニックネーム（自習室・掲示板での表示名）
@@ -298,17 +333,9 @@ export default function AuthGate({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">メールアドレス</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">パスワード（8文字以上）</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              パスワード（8文字以上）
+            </label>
             <input
               type="password"
               required
@@ -316,38 +343,16 @@ export default function AuthGate({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
-              placeholder="例：TaxStudy2027!"
+              placeholder="8文字以上のパスワード"
             />
           </div>
+
           <button
             type="submit"
             disabled={loading}
             className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition"
           >
-            {loading ? '登録処理中...' : '無料で新規会員登録する'}
-          </button>
-        </form>
-      )}
-
-      {mode === 'CONFIRM' && (
-        <form onSubmit={handleConfirm} className="space-y-4">
-          <p className="text-xs text-slate-600 leading-relaxed">
-            <strong className="text-slate-900">{email}</strong> 宛に確認メールを送信しました。メール内の認証コードを入力するか、確認リンクをクリックした後にログインしてください。
-          </p>
-          <input
-            type="text"
-            required
-            value={confirmCode}
-            onChange={(e) => setConfirmCode(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-center text-lg font-mono tracking-widest text-slate-900"
-            placeholder="123456"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm"
-          >
-            {loading ? '認証中...' : '認証を完了して利用開始'}
+            {loading ? '登録処理中...' : '登録してすぐに利用を開始する'}
           </button>
         </form>
       )}
