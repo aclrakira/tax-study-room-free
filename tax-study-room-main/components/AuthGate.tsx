@@ -132,7 +132,6 @@ export default function AuthGate({
         if (data.session) {
           onAuthenticated({ userId: data.user.id, email: internalEmail });
         } else {
-          // 万一セッションが即返らない場合はそのままログイン試行
           const { data: loginData } = await supabase.auth.signInWithPassword({
             email: internalEmail,
             password,
@@ -268,9 +267,9 @@ export default function AuthGate({
               className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-blue-600"
               placeholder="例：tanaka2027"
             />
-            <p className="text-[11px] text-slate-500 mt-1">
-              ※メールアドレスは不要です。次回ログイン時にこのIDを使います。
-            </p>
+            <div className="mt-2 p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 font-bold leading-relaxed">
+              ⚠️ 次回以降もログインにこのIDを使用します（メールアドレス不要のため再発行できません）。必ずメモを取る・スクリーンショットを撮るなどして大切に控えておいてください。
+            </div>
           </div>
 
           <div>
@@ -352,7 +351,7 @@ export default function AuthGate({
             disabled={loading}
             className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-sm shadow-sm transition"
           >
-            {loading ? '登録処理中...' : '登録してすぐに利用を開始する'}
+            {loading ? '登録処理中...' : 'IDとパスワードを控えたので登録する'}
           </button>
         </form>
       )}
