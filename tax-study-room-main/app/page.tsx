@@ -38,6 +38,13 @@ const OPERATING_ANNOUNCEMENTS: AnnouncementItem[] = [
 ];
 // ============================================================================
 
+const FEEDBACK_CATEGORIES = [
+  '機能追加のご要望',
+  '使いにくい点・改善提案',
+  '不具合・エラーの報告',
+  'その他・応援メッセージ',
+] as const;
+
 function parseSubjects(raw: string | null | undefined): string[] {
   if (!raw) return ['簿記論'];
   const list = raw
@@ -56,6 +63,12 @@ export default function HomePage() {
 
   const [activeTab, setActiveTab] = useState<'LOBBY' | 'ROOM' | 'DASHBOARD'>('LOBBY');
   const [isNoticeMinimized, setIsNoticeMinimized] = useState(false);
+
+  // 目安箱モーダル状態
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState<string>('機能追加のご要望');
+  const [feedbackText, setFeedbackText] = useState('');
+  const [submittingFeedback, setSubmittingFeedback] = useState(false);
 
   const [completedResult, setCompletedResult] = useState<{
     studiedMinutes: number;
@@ -321,6 +334,41 @@ export default function HomePage() {
     );
   };
 
+  // 目安箱の送信処理（他の会員には見えない非公開データとして保存）
+  const handleSubmitFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedbackText.trim() || submittingFeedback) return;
+    setSubmittingFeedback(true);
+
+    try {
+      const { error } = await supabase.from('sns_posts').insert({
+        author_id: userProfile.userId,
+        author_name: userProfile.displayName,
+        author_title: userProfile.titleBadge,
+        post_type: 'FEEDBACK',
+        title: `【目安箱】${feedbackCategory}`,
+        content: feedbackText.trim(),
+        subject_tag: userProfile.activeSubject,
+        category_tag: feedbackCategory,
+        likes_count: 0,
+        liked_by: [],
+        replies: [],
+        report_count: 0,
+        reported_by: [],
+      });
+
+      if (error) throw error;
+
+      setFeedbackText('');
+      setIsFeedbackOpen(false);
+      alert('目安箱への送信が完了しました！貴重なご意見ありがとうございます。');
+    } catch (err: any) {
+      alert('送信に失敗しました：' + (err.message || '時間をおいて再度お試しください。'));
+    } finally {
+      setSubmittingFeedback(false);
+    }
+  };
+
   if (viewMode === 'LP') {
     return (
       <LandingPage
@@ -354,7 +402,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
+    <div className="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
       <header className="border-b-2 border-slate-200 bg-white sticky top-0 z-10 shadow-xs">
         <div className="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <button
@@ -402,6 +450,13 @@ export default function HomePage() {
               📊 学習時間比較 ＆ 掲示板
             </button>
             <button
+              type="button"
+              onClick={() => setIsFeedbackOpen(true)}
+              className="px-3.5 py-2 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 transition"
+            >
+              📮 目安箱
+            </button>
+            <button
               onClick={handleLogout}
               className="px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-600"
             >
@@ -411,14 +466,14 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="py-6 px-4 space-y-6">
+      <main className="flex-1 py-6 px-4 space-y-6">
         {/* 目立つ運営からのお知らせ欄（自習室入室中以外の全画面最上部に表示） */}
         {activeTab !== 'ROOM' && OPERATING_ANNOUNCEMENTS.length > 0 && (
           <section
             aria-label="運営からのお知らせ"
             className="max-w-5xl mx-auto bg-white border-2 border-amber-400 border-l-8 border-l-amber-500 rounded-2xl shadow-md overflow-hidden"
           >
-            <div className="bg-amber-50 border-b border-amber-200 px-5 py-3 flex items-center justify-between gap-3">
+            <div className="bg-amber-50 border-b border-amber-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="text-xs sm:text-sm font-extrabold px-3 py-0.5 rounded-md bg-amber-500 text-white shadow-2xs">
                   📢 運営からのお知らせ
@@ -427,13 +482,22 @@ export default function HomePage() {
                   最新情報・ルールのご案内（{OPERATING_ANNOUNCEMENTS.length}件）
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsNoticeMinimized(!isNoticeMinimized)}
-                className="text-xs font-extrabold px-3 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 transition shrink-0"
-              >
-                {isNoticeMinimized ? '▼ 開く' : '▲ 折りたたむ'}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsFeedbackOpen(true)}
+                  className="text-xs font-extrabold px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white shadow-2xs transition shrink-0"
+                >
+                  📮 運営へ要望・目安箱を送る
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsNoticeMinimized(!isNoticeMinimized)}
+                  className="text-xs font-extrabold px-3 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 transition shrink-0"
+                >
+                  {isNoticeMinimized ? '▼ 開く' : '▲ 折りたたむ'}
+                </button>
+              </div>
             </div>
 
             {!isNoticeMinimized && (
@@ -525,6 +589,109 @@ export default function HomePage() {
           )}
         </SubscriptionGate>
       </main>
+
+      {/* フッター常設の目安箱バナー */}
+      {activeTab !== 'ROOM' && (
+        <footer className="max-w-5xl w-full mx-auto px-4 pb-8">
+          <div className="bg-white border-2 border-slate-200 rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xs">
+            <div className="space-y-1 text-center sm:text-left">
+              <div className="text-sm font-extrabold text-slate-900">
+                📮 運営への目安箱（ご要望・不具合報告）
+              </div>
+              <p className="text-xs text-slate-600">
+                「こんな機能がほしい」「ここが使いにくい」「エラーが出た」など、運営に直接届きます（他の会員には公開されません）。
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsFeedbackOpen(true)}
+              className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white font-extrabold text-xs shrink-0 shadow-xs transition"
+            >
+              📮 目安箱に投稿する
+            </button>
+          </div>
+        </footer>
+      )}
+
+      {/* 運営への目安箱モーダル */}
+      {isFeedbackOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white border-2 border-amber-400 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl text-slate-900">
+            <div className="bg-amber-500 text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">📮</span>
+                <h3 className="text-base sm:text-lg font-extrabold">運営への目安箱</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFeedbackOpen(false)}
+                className="text-white/90 hover:text-white font-extrabold text-sm px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitFeedback} className="p-6 space-y-4">
+              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200 rounded-xl p-3">
+                いただいたご意見・不具合報告は運営のみが閲覧し、他の利用者には一切公開されません。サービス改善の参考にさせていただきます。
+              </p>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                  ご用件の種類
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {FEEDBACK_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFeedbackCategory(cat)}
+                      className={`px-3 py-2 rounded-xl text-xs font-extrabold border text-left transition ${
+                        feedbackCategory === cat
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-2xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-amber-50'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                  メッセージ内容
+                </label>
+                <textarea
+                  rows={5}
+                  required
+                  value={feedbackText}
+                  onChange={(e) => setFeedbackText(e.target.value)}
+                  placeholder="例：自習室にこういう機能があると嬉しいです／〇〇の画面でボタンが押しづらかったです..."
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsFeedbackOpen(false)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingFeedback}
+                  className="px-6 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-extrabold text-xs sm:text-sm shadow-sm transition"
+                >
+                  {submittingFeedback ? '送信中...' : '📮 運営へ送信する'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* 自習終了直後に自動表示される結果＆X（Twitter）投稿モーダル */}
       {completedResult && (
