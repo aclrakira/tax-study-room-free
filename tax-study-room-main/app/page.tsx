@@ -9,6 +9,35 @@ import StudyLobby, { ActiveRoom } from '@/components/StudyLobby';
 import StudyRoomSession from '@/components/StudyRoomSession';
 import DashboardAndSns from '@/components/DashboardAndSns';
 
+// ============================================================================
+// 📢 運営からのお知らせ設定（ここを書き換えるだけでお知らせ内容を更新できます）
+// ============================================================================
+interface AnnouncementItem {
+  id: string;
+  date: string;
+  tag: string;
+  title: string;
+  body: string;
+}
+
+const OPERATING_ANNOUNCEMENTS: AnnouncementItem[] = [
+  {
+    id: 'notice-1',
+    date: '2026.12.11',
+    tag: '重要',
+    title: '「税理士受験ラボ（無料版）」をオープンしました！',
+    body: 'メールアドレス不要・ログインIDとパスワードのみで、3人1組オンライン自習室・学習時間管理・受験生掲示板をご利用いただけます。ログインIDは再発行できないため必ずお控えください。',
+  },
+  {
+    id: 'notice-2',
+    date: '2026.12.11',
+    tag: 'ご案内',
+    title: '自習室の開催スケジュールについて',
+    body: '自習室は毎日「毎時00分〜50分（50分間集中）＋50分〜00分（振り返り＆10分休憩）」のサイクルで24時間稼働しています。05分〜59分の間に次の回の事前予約が可能です。',
+  },
+];
+// ============================================================================
+
 function parseSubjects(raw: string | null | undefined): string[] {
   if (!raw) return ['簿記論'];
   const list = raw
@@ -26,6 +55,7 @@ export default function HomePage() {
   const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'SIGNUP'>('LOGIN');
 
   const [activeTab, setActiveTab] = useState<'LOBBY' | 'ROOM' | 'DASHBOARD'>('LOBBY');
+  const [isNoticeMinimized, setIsNoticeMinimized] = useState(false);
 
   const [completedResult, setCompletedResult] = useState<{
     studiedMinutes: number;
@@ -381,7 +411,62 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="py-6 px-4">
+      <main className="py-6 px-4 space-y-6">
+        {/* 目立つ運営からのお知らせ欄（自習室入室中以外の全画面最上部に表示） */}
+        {activeTab !== 'ROOM' && OPERATING_ANNOUNCEMENTS.length > 0 && (
+          <section
+            aria-label="運営からのお知らせ"
+            className="max-w-5xl mx-auto bg-white border-2 border-amber-400 border-l-8 border-l-amber-500 rounded-2xl shadow-md overflow-hidden"
+          >
+            <div className="bg-amber-50 border-b border-amber-200 px-5 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs sm:text-sm font-extrabold px-3 py-0.5 rounded-md bg-amber-500 text-white shadow-2xs">
+                  📢 運営からのお知らせ
+                </span>
+                <span className="text-xs font-bold text-amber-950">
+                  最新情報・ルールのご案内（{OPERATING_ANNOUNCEMENTS.length}件）
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsNoticeMinimized(!isNoticeMinimized)}
+                className="text-xs font-extrabold px-3 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 transition shrink-0"
+              >
+                {isNoticeMinimized ? '▼ 開く' : '▲ 折りたたむ'}
+              </button>
+            </div>
+
+            {!isNoticeMinimized && (
+              <div className="p-4 sm:p-5 divide-y divide-slate-200">
+                {OPERATING_ANNOUNCEMENTS.map((item) => (
+                  <div key={item.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded ${
+                          item.tag === '重要'
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-blue-600 text-white'
+                        }`}
+                      >
+                        {item.tag}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-slate-500">
+                        {item.date}
+                      </span>
+                      <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                        {item.title}
+                      </h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-700 leading-relaxed pl-0 sm:pl-1">
+                      {item.body}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         <SubscriptionGate>
           {activeTab === 'LOBBY' && (
             <StudyLobby
