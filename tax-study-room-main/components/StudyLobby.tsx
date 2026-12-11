@@ -40,6 +40,9 @@ interface EntrantPreview {
   roomId: string;
 }
 
+const OPEN_START_HOUR = 18; // 18:00開始
+const LAST_SESSION_HOUR = 22; // 最終回 22:00〜22:50（23:00終了）
+
 function pad2(n: number) {
   return String(n).padStart(2, '0');
 }
@@ -52,44 +55,91 @@ function formatSlotKey(date: Date) {
 
 function formatRemain(ms: number) {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(totalSec / 60);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
+  if (h > 0) {
+    return `${h}時間${pad2(m)}分${pad2(s)}秒`;
+  }
   return `${m}分${pad2(s)}秒`;
 }
 
 function getScheduleInfo(now: Date) {
+  const hour = now.getHours();
   const minute = now.getMinutes();
-  const currHourStart = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    now.getHours(),
-    0,
-    0,
-    0
-  );
-  const nextHourStart = new Date(currHourStart.getTime() + 60 * 60 * 1000);
 
-  const isLateWindow = minute < 5;
-  const targetStart = isLateWindow ? currHourStart : nextHourStart;
+  const todayAt = (h: number, m = 0) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0);
+
+  // 開放判定：
+  // 1) 17:05〜17:59 → 本日18:00開始回の事前予約受付
+  // 2) 18:00〜22:04 → 開催中（00〜04分）または次回の事前予約受付（05〜59分）
+  let isOpenForStudy = false;
+  let isLateWindow = false;
+  let targetStart = todayAt(OPEN_START_HOUR, 0);
+
+  if (hour === OPEN_START_HOUR - 1 && minute >= 5) {
+    // 17:05〜17:59：18:00回の事前予約
+    isOpenForStudy = true;
+    isLateWindow = false;
+    targetStart = todayAt(OPEN_START_HOUR, 0);
+  } else if (hour >= OPEN_START_HOUR && hour <= LAST_SESSION_HOUR) {
+    if (minute < 5) {
+      // 18:00〜22:04の毎時00分〜04分：開催中の回へ遅刻入室可
+      isOpenForStudy = true;
+      isLateWindow = true;
+      targetStart = todayAt(hour, 0);
+    } else if (hour < LAST_SESSION_HOUR) {
+      // 18:05〜21:59の毎時05分〜59分：次の回（19:00〜22:00）の事前予約
+      isOpenForStudy = true;
+      isLateWindow = false;
+      targetStart = todayAt(hour + 1, 0);
+    } else {
+      // 22:05〜22:59：本日の最終回の予約締切済み（翌日の18:00案内）
+      isOpenForStudy = false;
+      targetStart = new Date(todayAt(OPEN_START_HOUR, 0).getTime() + 24 * 60 * 60 * 1000);
+    }
+  } else {
+    // 23:00〜翌17:04：営業時間外
+    isOpenForStudy = false;
+    if (hour >= 23) {
+      targetStart = new Date(todayAt(OPEN_START_HOUR, 0).getTime() + 24 * 60 * 60 * 1000);
+    } else {
+      targetStart = todayAt(OPEN_START_HOUR, 0);
+    }
+  }
+
   const targetEnd = new Date(targetStart.getTime() + 50 * 60 * 1000);
   const lateDeadline = new Date(targetStart.getTime() + 5 * 60 * 1000);
+  const nextReserveOpenAt = new Date(targetStart.getTime() - 55 * 60 * 1000); // 17:05
 
-  const isBreakChatOpen = minute >= 50;
-  const breakStart = new Date(currHourStart.getTime() + 50 * 60 * 1000);
-  const breakEnd = nextHourStart;
+  // 休憩＆雑談ルーム：18:00〜23:00の営業時間内の毎時50分〜00分のみ開放
+  const isBreakChatOpen =
+    hour >= OPEN_START_HOUR && hour <= LAST_SESSION_HOUR && minute >= 50;
+  const breakStart = todayAt(hour, 50);
+  const breakEnd = new Date(todayAt(hour, 0).getTime() + 60 * 60 * 1000);
+
+  // 営業時間外に表示する次の休憩開放時刻目安
+  const nextBreakLabel =
+    hour >= OPEN_START_HOUR && hour < LAST_SESSION_HOUR
+      ? `${pad2(hour)}:50〜`
+      : hour === LAST_SESSION_HOUR && minute >= 50
+      ? '22:50〜'
+      : '18:50〜';
 
   return {
+    isOpenForStudy,
     targetStart,
     targetEnd,
     lateDeadline,
+    nextReserveOpenAt,
     slotKey: formatSlotKey(targetStart),
     slotTag: `SLOT:${formatSlotKey(targetStart)}`,
     isLateWindow,
-    isPreFiveMin: !isLateWindow && minute >= 55,
     isBreakChatOpen,
     breakStart,
     breakEnd,
+    nextBreakLabel,
   };
 }
 
@@ -128,6 +178,11 @@ export default function StudyLobby({
   const schedule = getScheduleInfo(now);
 
   const fetchSlotEntrants = async (slotTag: string) => {
+    if (!schedule.isOpenForStudy) {
+      setEntrants([]);
+      setLoading(false);
+      return;
+    }
     try {
       const { data: slotRooms } = await supabase
         .from('study_rooms')
@@ -174,7 +229,7 @@ export default function StudyLobby({
       fetchSlotEntrants(schedule.slotTag);
     }, 5000);
     return () => clearInterval(poll);
-  }, [schedule.slotTag, blockedUserIds.length]);
+  }, [schedule.slotTag, schedule.isOpenForStudy, blockedUserIds.length]);
 
   const toggleDraftSubject = (subj: string) => {
     setDraftSubjects((prev) =>
@@ -234,12 +289,16 @@ export default function StudyLobby({
     }
   };
 
-  // 毎時00分スタート回の事前予約・入室（2〜3人自動振り分け）
+  // 18:00〜23:00限定の自習室予約・入室（2〜3人自動振り分け）
   const handleEnterScheduledSession = async () => {
+    const currentSchedule = getScheduleInfo(new Date());
+    if (!currentSchedule.isOpenForStudy) {
+      alert('自習室は毎日 18:00〜23:00（17:05より初回予約受付）の開放となります。');
+      return;
+    }
     if (joining) return;
     setJoining(true);
 
-    const currentSchedule = getScheduleInfo(new Date());
     const slotTag = currentSchedule.slotTag;
     const sessionStartMs = currentSchedule.targetStart.getTime();
     const sessionEndMs = currentSchedule.targetEnd.getTime();
@@ -443,11 +502,11 @@ export default function StudyLobby({
     }
   };
 
-  // 休憩タイム（毎時50分〜00分）限定の雑談部屋入室
+  // 休憩タイム（18:00〜23:00の毎時50分〜00分）限定の雑談部屋入室
   const handleJoinBreakChat = async () => {
     const currentSchedule = getScheduleInfo(new Date());
     if (!currentSchedule.isBreakChatOpen) {
-      alert('雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。');
+      alert('休憩＆雑談ルームは毎日18:00〜23:00の毎時50分〜00分限定で開放されます。');
       return;
     }
     if (joining) return;
@@ -566,7 +625,7 @@ export default function StudyLobby({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* 1段目：自習室セクション */}
+      {/* 1段目：自習室セクション（毎日18:00〜23:00限定） */}
       <section className="bg-white border-2 border-blue-200 border-t-4 border-t-blue-600 rounded-2xl overflow-visible shadow-md">
         <div className="bg-blue-50/90 border-b border-blue-200 px-6 py-4 rounded-t-xl flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -574,9 +633,13 @@ export default function StudyLobby({
               📚 自習室
             </span>
             <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-white border border-blue-200 text-blue-900">
-              ⏰ 毎時00分スタート（50分間自習＋10分振り返り）
+              🌙 毎日 18:00 〜 23:00 限定開放（毎時00分スタート・全5回）
             </span>
-            {schedule.isLateWindow ? (
+            {!schedule.isOpenForStudy ? (
+              <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-slate-600 text-white">
+                🔒 現在は開放時間外（17:05より予約受付）
+              </span>
+            ) : schedule.isLateWindow ? (
               <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-emerald-600 text-white">
                 ⚡ 開催中・遅刻入室受付中（{lateLimitStr}まで）
               </span>
@@ -600,9 +663,9 @@ export default function StudyLobby({
             </button>
             {showMatchHelp && (
               <div className="pointer-events-none absolute right-0 top-full mt-2 w-72 sm:w-80 p-3.5 rounded-xl bg-white border-2 border-blue-300 shadow-xl text-xs text-slate-800 space-y-1.5 leading-relaxed z-30">
-                <div className="font-extrabold text-blue-800">💡 自習室の開催スケジュールと仕組み</div>
-                <p>・平日・休日を問わず、どの時間帯でも<strong>毎時00分〜50分の50分間自習</strong>を開催しています。</p>
-                <p>・<strong>毎時 05分〜59分：</strong>次の回（翌時00分〜）の事前予約＆待機室での目標宣言</p>
+                <div className="font-extrabold text-blue-800">💡 自習室の開催スケジュール（18:00〜23:00）</div>
+                <p>・人が集まりやすいよう、<strong>毎日18:00〜23:00（18時・19時・20時・21時・22時開始の全5回）</strong>に時間を絞って開催しています。</p>
+                <p>・<strong>17:05〜：</strong>初回（18:00〜）の事前予約＆目標宣言を開始</p>
                 <p>・<strong>毎時 00分〜50分：</strong>50分間の集中自習（遅刻入室は<strong>05分</strong>まで受付）</p>
                 <p>・<strong>毎時 50分〜00分：</strong>一斉に振り返り入力（完了で50分記録）＆10分間休憩</p>
                 <p>・同科目優先で2〜3人1組に自動振り分け（4人なら2人×2に自動分割され、1人ぼっちになりません）。</p>
@@ -706,61 +769,93 @@ export default function StudyLobby({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="lg:col-span-7 space-y-3">
               <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                {startHourStr} 〜 {endHourStr} の自習回
+                {schedule.isOpenForStudy
+                  ? `${startHourStr} 〜 ${endHourStr} の自習回`
+                  : '本日の自習室開放時間：18:00 〜 23:00'}
               </h2>
               <p className="text-sm text-slate-700 leading-relaxed">
-                今回の学習科目（<strong className="text-blue-700">{activeSubject}</strong>）を優先して
-                <strong>2〜3人1組</strong>へ自動マッチングします。
+                {schedule.isOpenForStudy ? (
+                  <>
+                    今回の学習科目（<strong className="text-blue-700">{activeSubject}</strong>）を優先して
+                    <strong>2〜3人1組</strong>へ自動マッチングします。
+                  </>
+                ) : (
+                  <>
+                    受験生同士が確実にマッチングできるよう、自習室は<strong>毎日18:00〜23:00（18時・19時・20時・21時・22時開始の全5回）</strong>限定で開放しています。
+                  </>
+                )}
               </p>
 
               {/* リアルタイム待機・予約人数ボックス */}
-              <div className="bg-emerald-50/80 border-2 border-emerald-200 rounded-2xl p-4 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm font-extrabold text-emerald-900">
-                    🔥 現在の予約・待機人数：
-                    <span className="text-2xl font-extrabold text-emerald-700 mx-1">
-                      {entrantCount}
-                    </span>
-                    名
-                  </div>
-                  <div className="text-xs font-bold text-slate-700 bg-white px-2.5 py-1 rounded-lg border border-emerald-200">
-                    {entrantCount === 0
-                      ? 'あなたが最初の予約者になります！'
-                      : entrantCount === 1
-                      ? 'あと 1 名でペア成立・あと 2 名で3人部屋成立！'
-                      : `複数人マッチング成立中！（あと ${neededForNextGroup} 名で次の3人部屋成立）`}
-                  </div>
-                </div>
-
-                {!loading && entrants.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {entrants.map((e) => (
-                      <span
-                        key={e.userId}
-                        className="text-xs font-bold px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-slate-800 shadow-2xs"
-                      >
-                        👤 {e.displayName}（{e.subject}）
+              {schedule.isOpenForStudy ? (
+                <div className="bg-emerald-50/80 border-2 border-emerald-200 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-extrabold text-emerald-900">
+                      🔥 現在の予約・待機人数：
+                      <span className="text-2xl font-extrabold text-emerald-700 mx-1">
+                        {entrantCount}
                       </span>
-                    ))}
+                      名
+                    </div>
+                    <div className="text-xs font-bold text-slate-700 bg-white px-2.5 py-1 rounded-lg border border-emerald-200">
+                      {entrantCount === 0
+                        ? 'あなたが最初の予約者になります！'
+                        : entrantCount === 1
+                        ? 'あと 1 名でペア成立・あと 2 名で3人部屋成立！'
+                        : `複数人マッチング成立中！（あと ${neededForNextGroup} 名で次の3人部屋成立）`}
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  {!loading && entrants.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {entrants.map((e) => (
+                        <span
+                          key={e.userId}
+                          className="text-xs font-bold px-2.5 py-1 rounded-full bg-white border border-emerald-300 text-slate-800 shadow-2xs"
+                        >
+                          👤 {e.displayName}（{e.subject}）
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="bg-slate-100 border-2 border-slate-200 rounded-2xl p-4 text-xs sm:text-sm text-slate-700 space-y-1">
+                  <div className="font-extrabold text-slate-900">
+                    ⏰ 開催時間割（毎日 18:00 〜 23:00）
+                  </div>
+                  <p>
+                    ① 18:00〜18:50 ／ ② 19:00〜19:50 ／ ③ 20:00〜20:50 ／ ④ 21:00〜21:50 ／ ⑤ 22:00〜22:50
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    ※17:05になると、初回（18:00〜）の事前予約・待機室入室ボタンが有効になります。
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* 右側：カウントダウン＆予約ボタン枠 */}
             <div className="lg:col-span-5 bg-slate-50 border-2 border-slate-300 rounded-2xl p-5 space-y-3.5 text-center">
               <div className="text-xs font-extrabold text-slate-600">
-                {schedule.isLateWindow
+                {!schedule.isOpenForStudy
+                  ? `次回初回（18:00）の一斉スタートまで残り`
+                  : schedule.isLateWindow
                   ? `遅刻入室締切（${lateLimitStr}）まで残り`
                   : `${startHourStr} の一斉スタートまで残り`}
               </div>
               <div className="text-3xl font-mono font-extrabold text-blue-600">
-                {schedule.isLateWindow
+                {!schedule.isOpenForStudy
+                  ? formatRemain(schedule.targetStart.getTime() - now.getTime())
+                  : schedule.isLateWindow
                   ? formatRemain(schedule.lateDeadline.getTime() - now.getTime())
                   : formatRemain(schedule.targetStart.getTime() - now.getTime())}
               </div>
 
-              {isAlreadyEntered ? (
+              {!schedule.isOpenForStudy ? (
+                <div className="w-full py-4 px-5 bg-slate-200 border border-slate-300 text-slate-600 font-extrabold rounded-xl text-xs sm:text-sm cursor-not-allowed">
+                  🔒 本日の開放時間外（17:05より予約開始）
+                </div>
+              ) : isAlreadyEntered ? (
                 <div className="space-y-2">
                   <button
                     type="button"
@@ -797,7 +892,7 @@ export default function StudyLobby({
               )}
 
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                ※00分ちょうどに一斉開始・{endHourStr}に一斉終了します。終了時刻前の途中退室は学習時間が記録されません。
+                ※毎日18:00〜23:00の毎時00分開始・50分終了です。終了時刻前の途中退室は学習時間が記録されません。
               </p>
             </div>
           </div>
@@ -812,7 +907,7 @@ export default function StudyLobby({
               ☕ 休憩＆雑談
             </span>
             <h3 className="font-extrabold text-sm sm:text-base text-slate-900">
-              毎時50分〜00分の10分間休憩タイム限定ルーム
+              18:00〜23:00の毎時50分〜00分限定ルーム
             </h3>
           </div>
           <div className="relative inline-block shrink-0">
@@ -828,7 +923,7 @@ export default function StudyLobby({
             </button>
             {showChatHelp && (
               <div className="pointer-events-none absolute right-0 top-full mt-2 w-64 sm:w-72 p-3 rounded-xl bg-white border-2 border-emerald-300 shadow-xl text-xs text-slate-800 leading-relaxed z-30">
-                自習時間中の利用者分散を防ぐため、雑談部屋は毎時50分〜00分の10分間休憩タイム限定で開放されます。目標宣言や振り返りなしで息抜きできます。
+                自習時間中の利用者分散を防ぐため、雑談部屋は毎日18:00〜23:00の毎時50分〜00分（18:50 / 19:50 / 20:50 / 21:50 / 22:50）の10分間休憩タイム限定で開放されます。
               </div>
             )}
           </div>
@@ -836,7 +931,7 @@ export default function StudyLobby({
 
         <div className="p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-            自習時間中の分散を防ぐため、雑談部屋は<strong>毎時50分〜00分の10分間休憩タイム限定</strong>で開放されます（マイク会話可・目標宣言不要）。
+            自習時間中の分散を防ぐため、雑談部屋は<strong>毎日18:00〜23:00の毎時50分〜00分（10分間休憩タイム）限定</strong>で開放されます（マイク会話可・目標宣言不要）。
           </p>
 
           <div className="w-full sm:w-auto shrink-0">
@@ -851,7 +946,7 @@ export default function StudyLobby({
               </button>
             ) : (
               <div className="w-full sm:w-auto py-3 px-5 bg-slate-100 border border-slate-300 rounded-xl text-center text-xs text-slate-500 font-extrabold">
-                🔒 次の休憩タイム（{pad2(now.getHours())}:50〜）に開放されます
+                🔒 次の休憩タイム（{schedule.nextBreakLabel}）に開放されます
               </div>
             )}
           </div>
