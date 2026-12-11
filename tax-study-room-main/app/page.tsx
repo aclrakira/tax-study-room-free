@@ -27,7 +27,6 @@ export default function HomePage() {
 
   const [activeTab, setActiveTab] = useState<'LOBBY' | 'ROOM' | 'DASHBOARD'>('LOBBY');
 
-  // 自習終了直後に表示する X（Twitter）シェア結果モーダル
   const [completedResult, setCompletedResult] = useState<{
     studiedMinutes: number;
     totalMinutesAfter: number;
@@ -45,7 +44,7 @@ export default function HomePage() {
     totalMinutes: 0,
     streakDays: 1,
     titleBadge: '駆け出し受験生',
-    planStatus: 'NONE' as 'NONE' | 'TRIAL' | 'ACTIVE' | 'EXPIRED',
+    planStatus: 'ACTIVE' as 'NONE' | 'TRIAL' | 'ACTIVE' | 'EXPIRED',
     trialEndsAt: null as string | null,
     stripeCustomerId: null as string | null,
   });
@@ -73,7 +72,7 @@ export default function HomePage() {
           totalMinutes: existing.fiscal_year_minutes || 0,
           streakDays: existing.streak_days || 1,
           titleBadge: existing.title_badge || '駆け出し受験生',
-          planStatus: (existing.plan_status || 'NONE') as any,
+          planStatus: 'ACTIVE',
           trialEndsAt: existing.trial_ends_at || null,
           stripeCustomerId: existing.stripe_customer_id || null,
         });
@@ -91,7 +90,7 @@ export default function HomePage() {
             fiscal_year_minutes: 0,
             streak_days: 1,
             title_badge: '駆け出し受験生',
-            plan_status: 'NONE',
+            plan_status: 'ACTIVE',
           })
           .select()
           .single();
@@ -107,7 +106,7 @@ export default function HomePage() {
           totalMinutes: 0,
           streakDays: 1,
           titleBadge: '駆け出し受験生',
-          planStatus: 'NONE',
+          planStatus: 'ACTIVE',
           trialEndsAt: null,
           stripeCustomerId: null,
         });
@@ -160,7 +159,6 @@ export default function HomePage() {
     setViewMode('LP');
   };
 
-  // 本年度の目標科目を後から変更・保存する
   const handleUpdateTargetSubjects = async (nextSubjects: string[]) => {
     const cleaned = nextSubjects.length > 0 ? nextSubjects : ['簿記論'];
     const joined = cleaned.join(', ');
@@ -293,9 +291,6 @@ export default function HomePage() {
     );
   };
 
-  const isMemberUnlocked =
-    userProfile.planStatus === 'TRIAL' || userProfile.planStatus === 'ACTIVE';
-
   if (viewMode === 'LP') {
     return (
       <LandingPage
@@ -336,11 +331,11 @@ export default function HomePage() {
             type="button"
             onClick={() => setViewMode('LP')}
             className="font-extrabold text-base tracking-tight text-slate-900 text-left hover:opacity-80 flex items-center gap-2"
-            title="トップページ（LP）へ戻る"
+            title="トップページへ戻る"
           >
             <span>📚 税理士受験ラボ</span>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-blue-600 text-white">
-              3人1組自習室
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white">
+              無料版
             </span>
           </button>
           <nav className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -352,7 +347,7 @@ export default function HomePage() {
                   : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              🚪 自習室ロビー {!isMemberUnlocked && '🔒'}
+              🚪 自習室ロビー
             </button>
             {currentRoom && (
               <button
@@ -374,7 +369,7 @@ export default function HomePage() {
                   : 'bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200'
               }`}
             >
-              📊 学習時間比較 ＆ 掲示板 {!isMemberUnlocked && '🔒'}
+              📊 学習時間比較 ＆ 掲示板
             </button>
             <button
               onClick={handleLogout}
@@ -387,13 +382,7 @@ export default function HomePage() {
       </header>
 
       <main className="py-6 px-4">
-        <SubscriptionGate
-          userId={userProfile.userId}
-          email={userProfile.email}
-          planStatus={userProfile.planStatus}
-          trialEndsAt={userProfile.trialEndsAt}
-          stripeCustomerId={userProfile.stripeCustomerId}
-        >
+        <SubscriptionGate>
           {activeTab === 'LOBBY' && (
             <StudyLobby
               userId={userProfile.userId}
